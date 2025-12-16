@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Smart Calendar PWA</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#6366f1">
+
+<style>
+:root{
+--primary:#6366f1;
+--secondary:#22c55e;
+--accent:#f59e0b;
+--today:#ef4444;
+--sunday:#a855f7;
+--wednesday:#3b82f6;
+--bg:#0f172a;
+--card:#111827;
+--text:#e5e7eb;
+}
+
+*{box-sizing:border-box;font-family:Segoe UI,sans-serif}
+
+body{
+margin:0;
+background:linear-gradient(135deg,#020617,#0f172a);
+min-height:100vh;
+display:flex;
+justify-content:center;
+align-items:center;
+color:var(--text);
+}
+
+.container{
+width:100%;
+max-width:420px;
+background:var(--card);
+padding:16px;
+border-radius:18px;
+box-shadow:0 20px 40px rgba(0,0,0,.6);
+}
+
+.header{text-align:center}
+.time{font-size:22px;color:var(--accent)}
+.full-date{font-size:13px;opacity:.8}
+
+.nav{
+display:flex;
+justify-content:space-between;
+align-items:center;
+margin:12px 0;
+}
+
+.nav button{
+padding:6px 14px;
+border:none;
+border-radius:10px;
+background:var(--primary);
+color:#fff;
+cursor:pointer;
+}
+
+.month{font-size:18px;font-weight:bold}
+
+.calendar{
+display:grid;
+grid-template-columns:repeat(7,1fr);
+gap:6px;
+}
+
+.day-name{
+font-size:11px;
+text-align:center;
+opacity:.6;
+}
+
+.day{
+background:#1f2933;
+padding:12px;
+border-radius:10px;
+text-align:center;
+cursor:pointer;
+transition:.3s;
+min-height:44px;
+}
+
+.day:hover{transform:scale(1.05);background:var(--primary)}
+.today{background:var(--today);font-weight:bold}
+.sunday{background:var(--sunday)}
+.wednesday{background:var(--wednesday)}
+.marked{background:var(--secondary)!important;color:#000}
+.selected{outline:2px solid var(--accent)}
+
+textarea{
+width:100%;
+margin-top:10px;
+background:#020617;
+color:var(--text);
+border:none;
+border-radius:10px;
+padding:10px;
+resize:none;
+min-height:70px;
+}
+
+button.main{
+width:100%;
+margin-top:10px;
+padding:12px;
+border:none;
+border-radius:12px;
+background:linear-gradient(135deg,var(--primary),var(--secondary));
+color:#fff;
+font-size:15px;
+cursor:pointer;
+}
+
+.analytics{
+margin-top:12px;
+font-size:13px;
+background:#020617;
+padding:10px;
+border-radius:10px;
+}
+
+@media(max-width:480px){
+.container{
+border-radius:0;
+min-height:100vh;
+}
+}
+</style>
+</head>
+
+<body>
+
+<div class="container">
+  <div class="header">
+    <h3>📆 Smart Calendar</h3>
+    <div class="time" id="time"></div>
+    <div class="full-date" id="fullDate"></div>
+  </div>
+
+  <div class="nav">
+    <button onclick="changeMonth(-1)">◀</button>
+    <div class="month" id="month"></div>
+    <button onclick="changeMonth(1)">▶</button>
+  </div>
+
+  <div class="calendar" id="calendar"></div>
+
+  <textarea id="note" placeholder="Write note for selected date..."></textarea>
+
+  <button class="main" onclick="saveDate()">Save / Mark Date</button>
+
+  <div class="analytics" id="analytics"></div>
+</div>
+
+<script>
+let current=new Date(),selected=null,db;
+
+const calendar=document.getElementById("calendar");
+const monthText=document.getElementById("month");
+const fullDate=document.getElementById("fullDate");
+const noteBox=document.getElementById("note");
+const analyticsBox=document.getElementById("analytics");
+
+/* ---------- PWA ---------- */
+if("serviceWorker" in navigator){
+navigator.serviceWorker.register("service-worker.js");
+}
+
+/* ---------- IndexedDB ---------- */
+const req=indexedDB.open("SmartCalendarDB",1);
+req.onupgradeneeded=e=>{
+db=e.target.result;
+db.createObjectStore("dates",{keyPath:"date"});
+}
+req.onsuccess=e=>{
+db=e.target.result;
+render();
+}
+
+/* ---------- Clock ---------- */
+function updateTime(){
+document.getElementById("time").innerText=
+new Intl.DateTimeFormat("en-IN",{
+timeZone:"Asia/Kolkata",
+hour:"2-digit",
+minute:"2-digit",
+second:"2-digit"
+}).format(new Date());
+}
+setInterval(updateTime,1000);
+updateTime();
+
+/* ---------- Render Calendar ---------- */
+function render(){
+calendar.innerHTML="";
+const y=current.getFullYear(),m=current.getMonth();
+
+monthText.innerText=current.toLocaleString("en-IN",{month:"long",year:"numeric"});
+fullDate.innerText=new Date().toLocaleDateString("en-IN",{
+weekday:"long",day:"numeric",month:"long",year:"numeric"
+});
+
+["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].forEach(d=>{
+calendar.innerHTML+=`<div class="day-name">${d}</div>`;
+});
+
+const first=new Date(y,m,1).getDay();
+const total=new Date(y,m+1,0).getDate();
+
+for(let i=0;i<first;i++)calendar.innerHTML+="<div></div>";
+
+let sun=0,wed=0,marked=0;
+
+for(let d=1;d<=total;d++){
+const date=new Date(y,m,d);
+const key=`${y}-${m+1}-${d}`;
+const div=document.createElement("div");
+div.className="day";
+div.innerText=d;
+div.dataset.date=key;
+
+if(date.toDateString()===new Date().toDateString())div.classList.add("today");
+if(date.getDay()===0){div.classList.add("sunday");sun++}
+if(date.getDay()===3){div.classList.add("wednesday");wed++}
+
+div.onclick=()=>{
+document.querySelectorAll(".selected").forEach(e=>e.classList.remove("selected"));
+div.classList.add("selected");
+selected=div;
+loadNote(key);
+};
+
+calendar.appendChild(div);
+}
+
+/* Load saved */
+const tx=db.transaction("dates","readonly");
+tx.objectStore("dates").getAll().onsuccess=e=>{
+e.target.result.forEach(r=>{
+const el=document.querySelector(`[data-date="${r.date}"]`);
+if(el){el.classList.add("marked");marked++}
+});
+analyticsBox.innerHTML=
+`📊 Total Days: ${total}<br>
+🟣 Sundays: ${sun}<br>
+🔵 Wednesdays: ${wed}<br>
+🟢 Marked Dates: ${marked}`;
+}
+}
+
+/* ---------- Save ---------- */
+function saveDate(){
+if(!selected)return alert("Select a date");
+const tx=db.transaction("dates","readwrite");
+tx.objectStore("dates").put({
+date:selected.dataset.date,
+note:noteBox.value
+});
+selected.classList.add("marked");
+render();
+}
+
+/* ---------- Load Note ---------- */
+function loadNote(date){
+const tx=db.transaction("dates","readonly");
+tx.objectStore("dates").get(date).onsuccess=e=>{
+noteBox.value=e.target.result?.note||"";
+}
+}
+
+/* ---------- Month ---------- */
+function changeMonth(step){
+current.setMonth(current.getMonth()+step);
+render();
+}
+</script>
+
+</body>
+</html>
